@@ -1,0 +1,24 @@
+# Astro — Roadmap
+
+## Phase 0 — Foundations (now)
+- [ ] Literature map: LoRA composition, model merging (TIES, DARE, task vectors), continual-learning interference results.
+- [ ] Pin the v1 base model (Qwen family; fit-checked for AuraPrime 12GB + Mac Studio 128GB).
+- [ ] Eval harness v0: one benchmark per launch domain (math, science, coding, writing) + general + safety regression set.
+- [ ] Repo public on GitHub under Helionix Labs, Apache 2.0, contribution + safety rules live.
+
+## Phase 1 — First two adapters
+- [ ] Math adapter v1 (curated open data) + scorecard vs base.
+- [ ] Coding adapter v1 + scorecard vs base.
+- [ ] Composer CLI: blend two adapters, run harness, print character sheet.
+
+## Phase 2 — The slider board
+- [ ] Local UI: sliders per adapter, live predicted scorecard, recipe export (JSON), merged-model export (GGUF for Ollama).
+- [ ] Third + fourth adapters (science, writing).
+
+## Phase 3 — Community
+- [ ] Adapter submission pipeline (data card + eval gate).
+- [ ] Public recipe gallery.
+- [ ] Art-direction / design adapters (multimodal base required — scope check first).
+
+## Kill / pivot criteria
+- If two-adapter blends consistently lose more general capability than they gain in-domain at usable weights, pivot the composer to routed adapters (per-prompt adapter selection) instead of static blending.
