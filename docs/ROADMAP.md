@@ -2,7 +2,7 @@
 
 ## Phase 0 — Foundations (now)
 - [x] Literature map: LoRA composition, model merging (TIES, DARE, task vectors), continual-learning interference results. → [docs/LITERATURE.md](LITERATURE.md)
-- [ ] Pin the v1 base model (Qwen family; fit-checked for AuraPrime 12GB + Mac Studio 128GB).
+- [x] Pin the v1 base model (Qwen family; fit-checked for AuraPrime 12GB + Mac Studio 128GB). → [docs/BASE-MODEL.md](BASE-MODEL.md) — pinned: `Qwen/Qwen3-8B`.
 - [ ] Eval harness v0: one benchmark per launch domain (math, science, coding, writing) + general + safety regression set.
 - [ ] Repo public on GitHub under Helionix Labs, Apache 2.0, contribution + safety rules live.
 

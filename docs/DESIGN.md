@@ -4,7 +4,7 @@
 Base model (frozen) + N domain adapters (LoRA) + per-adapter inference-time weight = the "attribute slider."
 
 ## Components
-1. **Base registry** — supported bases (v1: a Qwen instruct model in the 7B–35B class that runs on consumer hardware; exact tag pinned after the Phase 0 fit-check against AuraPrime 12GB VRAM and the 128GB Mac Studio target).
+1. **Base registry** — supported bases (v1 pinned 2026-12-14: **`Qwen/Qwen3-8B`**, fit-checked for AuraPrime 12GB VRAM and the 128GB Mac Studio — see [BASE-MODEL.md](BASE-MODEL.md)).
 2. **Adapter zoo** — one folder per capability under `adapters/`: `math/`, `science/`, `coding/`, `writing/`, `art-direction/`, `design/` … each with: training data card, training config, eval scores, license.
 3. **Composer** — loads base + selected adapters, applies slider weights (adapter scaling / merging strategy: linear blend first; TIES/DARE merging as a later option for static merged builds).
 4. **Eval harness** (`evals/`) — runs a fixed battery across every domain + general + safety on any blend; outputs a scorecard (the "character sheet") so trade-offs are visible.
