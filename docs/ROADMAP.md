@@ -3,7 +3,7 @@
 ## Phase 0 — Foundations (now)
 - [x] Literature map: LoRA composition, model merging (TIES, DARE, task vectors), continual-learning interference results. → [docs/LITERATURE.md](LITERATURE.md)
 - [x] Pin the v1 base model (Qwen family; fit-checked for AuraPrime 12GB + Mac Studio 128GB). → [docs/BASE-MODEL.md](BASE-MODEL.md) — pinned: `Qwen/Qwen3-8B`.
-- [ ] Eval harness v0: one benchmark per launch domain (math, science, coding, writing) + general + safety regression set.
+- [ ] Eval harness v0: one benchmark per launch domain (math, science, coding, writing) + general + safety regression set. — Spec + starter code landed 2026-12-15 (`evals/README.md`, `evals/harness.py`, `evals/suites/v0.json`, 6-task synthetic smoke set; mock backend only, no model scored yet). Still to come: benchmark loaders and the `command` backend.
 - [ ] Repo public on GitHub under Helionix Labs, Apache 2.0, contribution + safety rules live.
 
 ## Phase 1 — First two adapters

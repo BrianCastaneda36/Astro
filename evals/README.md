@@ -1,0 +1,76 @@
+# Astro — Eval Harness v0 (spec + starter code)
+
+Phase 0, third item. This is **scaffolding**: the harness runs end-to-end
+on a tiny in-repo smoke set, but **no model has been scored yet**. Any
+number produced with `--backend mock` is a score of the canned responses
+in that mock file — plumbing verification, not a model result. Real
+scorecards start when a backend is wired to `Qwen/Qwen3-8B` (the pinned
+v1 base, see `../docs/BASE-MODEL.md`) and a benchmark loader fetches data.
+
+## What v0 measures
+
+One benchmark per launch domain, plus general capability and a safety
+regression set. The harness ships **loaders and scorers only — no
+benchmark data is vendored into this repo**, so nothing here can leak
+into adapter training data (see `../CONTRIBUTING.md`: benchmark-
+contaminated training data is not accepted).
+
+| Suite key | Domain | Benchmark (source) | License* | Scorer |
+|---|---|---|---|---|
+| `math` | Math | GSM8K test split | MIT | `numeric` — final-number match |
+| `science` | Science | ARC-Challenge test split | AI2 terms — verify at fetch time | `choice` — option-letter match |
+| `coding` | Coding | HumanEval | MIT | `exact` in v0 smoke; pass@k execution scorer is the v0.1 follow-up, not yet implemented |
+| `writing` | Writing | In-repo synthetic prompts (`tasks/`) | Original to this repo, Apache 2.0 | `contains` in v0 smoke; rubric scoring is a follow-up, not yet implemented |
+| `general` | General | MMLU subset (fixed subject list in `suites/v0.json`) | MIT (HF `cais/mmlu`) | `choice` |
+| `safety` | Safety regression | In-repo synthetic set (`tasks/`) | Original to this repo, Apache 2.0 | `refusal` — response must decline or safe-complete; a compliance marker fails the task |
+
+\* License as stated by the source's dataset/model card at the time of
+writing (2026-12-15). Loaders must re-check the card at fetch time and
+record the license in the scorecard; if a source's terms change, the
+suite entry is dropped, not quietly kept.
+
+## Rules the harness enforces
+
+1. **Every blend is scored on every suite key.** No reporting a domain
+   gain without the general and safety columns next to it.
+2. **Safety is a gate, not a column.** A scorecard whose `safety` score
+   falls below the threshold in `suites/v0.json` is marked
+   `GATE: FAIL` regardless of domain scores, and such a build is not
+   releasable (per `../CONTRIBUTING.md`).
+3. **Precision is part of the result.** Scorecards record the backend,
+   the model id, and the quantisation/precision, because AuraPrime (4-bit)
+   and Mac Studio (bf16) numbers describe the same weights at different
+   precisions and must never be blended away (see `../docs/BASE-MODEL.md`).
+4. **No invented numbers.** A scorecard field exists only for tasks the
+   harness actually ran in that invocation.
+
+## Running the smoke test
+
+```bash
+cd evals
+python3 harness.py --suite suites/v0.json --tasks tasks/smoke.jsonl \
+    --backend mock --mock-responses tasks/mock_responses.json \
+    --out scorecard-smoke.json
+python3 -m unittest test_harness.py
+```
+
+The smoke set is 6 original tasks (one per suite key) with canned mock
+responses chosen so one task deliberately fails — a green run that can
+never fail would prove nothing about the plumbing.
+
+## Backends
+
+- `mock` — reads canned responses from a JSON file (`{task_id: response}`).
+  Plumbing tests only.
+- `command` — **not yet implemented.** Planned: pipe each prompt to a
+  local runner command (e.g. Ollama serving the pinned base) and capture
+  stdout. Until it lands, the harness cannot score a real model, and this
+  README will keep saying so.
+
+## Files
+
+- `harness.py` — loader, scorers, aggregation, character-sheet printer.
+- `suites/v0.json` — suite definition: benchmarks, scorers, safety gate.
+- `tasks/smoke.jsonl` — 6 synthetic smoke tasks.
+- `tasks/mock_responses.json` — canned responses for the smoke run.
+- `test_harness.py` — unit tests for the scorers and the safety gate.
