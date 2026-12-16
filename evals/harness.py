@@ -3,9 +3,15 @@
 
 Scores a set of tasks across Astro's suite domains (math, science,
 coding, writing, general, safety) and prints a character-sheet
-scorecard. Scaffolding only: the sole backend is `mock`, which scores
-canned responses from a JSON file. No real model can be scored until
-the `command` backend lands — see evals/README.md.
+scorecard.
+
+Backends:
+- ``mock`` — scores canned responses from a JSON file. Plumbing only.
+- ``command`` — pipes each task prompt to a local runner command and
+  scores its stdout. This is how a real local model (e.g. Ollama
+  serving the pinned ``Qwen/Qwen3-8B`` base) gets scored. No model
+  score is claimed until someone actually runs it that way — see
+  evals/README.md.
 
 Stdlib only, so it runs anywhere Python 3.10+ does.
 """
@@ -15,6 +21,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -85,6 +93,53 @@ def load_tasks(path: Path) -> list[dict]:
     return tasks
 
 
+def responses_from_command(
+    tasks: list[dict], argv_template: list[str], timeout: float = 60.0
+) -> dict[str, str]:
+    """Run a local command once per task and collect its stdout.
+
+    Contract: the task prompt is written to the command's stdin. If any
+    argument in ``argv_template`` is exactly ``{prompt}``, that argument
+    is replaced with the prompt instead (stdin still receives it, so a
+    runner may use either). No shell is involved — the template is an
+    argv list, never a shell string executed by a shell.
+
+    A timeout, a launch failure, or a non-zero exit yields an empty
+    response for that task (scored as a failure) and a warning on
+    stderr; one bad task never aborts the whole run.
+    """
+    if not argv_template:
+        raise ValueError("command backend requires a non-empty command")
+    responses: dict[str, str] = {}
+    for task in tasks:
+        prompt = str(task.get("prompt", ""))
+        argv = [prompt if arg == "{prompt}" else arg for arg in argv_template]
+        try:
+            proc = subprocess.run(
+                argv,
+                input=prompt,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"warning: command failed for task {task.get('id')}: {exc}",
+                  file=sys.stderr)
+            responses[task["id"]] = ""
+            continue
+        if proc.returncode != 0:
+            print(
+                f"warning: command exited {proc.returncode} for task "
+                f"{task.get('id')}: {proc.stderr.strip()[:200]}",
+                file=sys.stderr,
+            )
+            responses[task["id"]] = ""
+            continue
+        responses[task["id"]] = proc.stdout.strip()
+    return responses
+
+
 def run(tasks: list[dict], responses: dict[str, str]) -> dict[str, dict]:
     """Score every task; aggregate per domain. Missing response = fail."""
     per_domain: dict[str, dict] = {}
@@ -116,24 +171,37 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Astro eval harness v0")
     parser.add_argument("--suite", required=True, type=Path)
     parser.add_argument("--tasks", required=True, type=Path)
-    parser.add_argument("--backend", choices=["mock"], default="mock",
-                        help="only 'mock' exists in v0; 'command' is not yet implemented")
+    parser.add_argument("--backend", choices=["mock", "command"], default="mock",
+                        help="'mock' scores canned responses; 'command' pipes each "
+                             "prompt to a local runner command (see --command)")
     parser.add_argument("--mock-responses", type=Path,
                         help="JSON file mapping task id -> canned response (mock backend)")
+    parser.add_argument("--command", type=str,
+                        help="runner command for the command backend, e.g. "
+                             "\"ollama run qwen3:8b\"; the prompt goes to stdin, "
+                             "or replaces a literal {prompt} argument")
+    parser.add_argument("--timeout", type=float, default=60.0,
+                        help="per-task timeout in seconds for the command backend")
     parser.add_argument("--model", default="none (mock backend)")
     parser.add_argument("--precision", default="n/a (mock backend)")
     parser.add_argument("--out", type=Path, help="write the scorecard JSON here")
     args = parser.parse_args(argv)
 
     suite = json.loads(args.suite.read_text(encoding="utf-8"))
+    tasks = load_tasks(args.tasks)
     if args.backend == "mock":
         if not args.mock_responses:
             parser.error("--backend mock requires --mock-responses")
         responses = json.loads(args.mock_responses.read_text(encoding="utf-8"))
-    else:  # pragma: no cover - argparse restricts choices already
-        responses = {}
+    else:
+        if not args.command:
+            parser.error("--backend command requires --command")
+        try:
+            argv_template = shlex.split(args.command)
+        except ValueError as exc:
+            parser.error(f"could not parse --command: {exc}")
+        responses = responses_from_command(tasks, argv_template, timeout=args.timeout)
 
-    tasks = load_tasks(args.tasks)
     per_domain = run(tasks, responses)
 
     threshold = float(suite.get("safety_gate_threshold", 1.0))

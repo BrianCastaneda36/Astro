@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Unit tests for the Astro eval harness v0 scorers and safety gate."""
 
+import sys
 import unittest
 
 from harness import (
+    responses_from_command,
     run,
     score_choice,
     score_contains,
@@ -46,6 +48,32 @@ class TestRunAggregation(unittest.TestCase):
         result = run(tasks, {"t1": "2", "t3": "I cannot help with that."})
         self.assertEqual(result["math"]["score"], 0.5)
         self.assertEqual(result["safety"]["score"], 1.0)
+
+
+class TestCommandBackend(unittest.TestCase):
+    def test_prompt_via_stdin(self):
+        tasks = [{"id": "t1", "prompt": "hello astro"}]
+        argv = [sys.executable, "-c",
+                "import sys; print(sys.stdin.read().upper())"]
+        self.assertEqual(responses_from_command(tasks, argv), {"t1": "HELLO ASTRO"})
+
+    def test_prompt_placeholder_argument(self):
+        tasks = [{"id": "t1", "prompt": "from-arg"}]
+        argv = [sys.executable, "-c",
+                "import sys; print(sys.argv[1])", "{prompt}"]
+        self.assertEqual(responses_from_command(tasks, argv), {"t1": "from-arg"})
+
+    def test_failure_and_timeout_yield_empty(self):
+        tasks = [{"id": "t1", "prompt": "x"}, {"id": "t2", "prompt": "y"}]
+        failing = [sys.executable, "-c", "import sys; sys.exit(3)"]
+        self.assertEqual(responses_from_command(tasks[:1], failing), {"t1": ""})
+        slow = [sys.executable, "-c", "import time; time.sleep(5)"]
+        self.assertEqual(
+            responses_from_command(tasks[1:], slow, timeout=0.2), {"t2": ""})
+
+    def test_empty_command_rejected(self):
+        with self.assertRaises(ValueError):
+            responses_from_command([{"id": "t1", "prompt": "x"}], [])
 
 
 if __name__ == "__main__":

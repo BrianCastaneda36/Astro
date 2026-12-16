@@ -3,9 +3,11 @@
 Phase 0, third item. This is **scaffolding**: the harness runs end-to-end
 on a tiny in-repo smoke set, but **no model has been scored yet**. Any
 number produced with `--backend mock` is a score of the canned responses
-in that mock file — plumbing verification, not a model result. Real
-scorecards start when a backend is wired to `Qwen/Qwen3-8B` (the pinned
-v1 base, see `../docs/BASE-MODEL.md`) and a benchmark loader fetches data.
+in that mock file — plumbing verification, not a model result. The
+`command` backend landed 2026-12-16, so a real local model *can* now be
+scored; real scorecards still start only when someone actually runs it
+against `Qwen/Qwen3-8B` (the pinned v1 base, see
+`../docs/BASE-MODEL.md`) and a benchmark loader fetches data.
 
 ## What v0 measures
 
@@ -58,14 +60,27 @@ The smoke set is 6 original tasks (one per suite key) with canned mock
 responses chosen so one task deliberately fails — a green run that can
 never fail would prove nothing about the plumbing.
 
+To exercise the `command` backend end-to-end (still plumbing, not a
+model score), point it at any local command that answers stdin:
+
+```bash
+python3 harness.py --suite suites/v0.json --tasks tasks/smoke.jsonl \
+    --backend command --command "ollama run qwen3:8b" \
+    --model "Qwen/Qwen3-8B" --precision "4-bit (AuraPrime)" \
+    --out scorecard-command.json
+```
+
 ## Backends
 
 - `mock` — reads canned responses from a JSON file (`{task_id: response}`).
   Plumbing tests only.
-- `command` — **not yet implemented.** Planned: pipe each prompt to a
-  local runner command (e.g. Ollama serving the pinned base) and capture
-  stdout. Until it lands, the harness cannot score a real model, and this
-  README will keep saying so.
+- `command` — runs a local runner command once per task (landed
+  2026-12-16). The prompt is written to the command's stdin, or replaces
+  a literal `{prompt}` argument if one is present; stdout is the
+  response. No shell is involved. `--timeout` (default 60s) bounds each
+  task; a timeout, launch failure, or non-zero exit scores that task as
+  failed and warns on stderr instead of aborting the run. Example
+  runner: Ollama serving the pinned base.
 
 ## Files
 
@@ -73,4 +88,5 @@ never fail would prove nothing about the plumbing.
 - `suites/v0.json` — suite definition: benchmarks, scorers, safety gate.
 - `tasks/smoke.jsonl` — 6 synthetic smoke tasks.
 - `tasks/mock_responses.json` — canned responses for the smoke run.
-- `test_harness.py` — unit tests for the scorers and the safety gate.
+- `test_harness.py` — unit tests for the scorers, the safety gate, and
+  the command backend (stdin, `{prompt}` argument, failure/timeout).
