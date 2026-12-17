@@ -70,6 +70,26 @@ python3 harness.py --suite suites/v0.json --tasks tasks/smoke.jsonl \
     --out scorecard-command.json
 ```
 
+## Benchmark loaders
+
+`loaders.py` converts a locally downloaded benchmark export into
+harness tasks (JSONL). Loaders never fetch anything and no benchmark
+data is vendored into this repo — you download the source yourself,
+re-check its license card at fetch time, and convert it locally:
+
+```bash
+python3 loaders.py --benchmark gsm8k --input /path/to/gsm8k-test.jsonl \
+    --out tasks/gsm8k.jsonl [--limit N]
+python3 -m unittest test_loaders.py
+```
+
+First loader landed 2026-12-17: **GSM8K** (math) — parses the final
+answer after the `####` marker, strips thousands separators, and
+fails loudly (with the line number) on a malformed row instead of
+guessing an expected value. ARC, HumanEval, and MMLU loaders are
+still to come. This is still scaffolding: no benchmark file has been
+downloaded and no model has been scored through a loader yet.
+
 ## Backends
 
 - `mock` — reads canned responses from a JSON file (`{task_id: response}`).
@@ -84,7 +104,9 @@ python3 harness.py --suite suites/v0.json --tasks tasks/smoke.jsonl \
 
 ## Files
 
-- `harness.py` — loader, scorers, aggregation, character-sheet printer.
+- `harness.py` — task loading, scorers, aggregation, character-sheet printer.
+- `loaders.py` — benchmark loaders (GSM8K first): local export → harness tasks.
+- `test_loaders.py` — unit tests for the benchmark loaders.
 - `suites/v0.json` — suite definition: benchmarks, scorers, safety gate.
 - `tasks/smoke.jsonl` — 6 synthetic smoke tasks.
 - `tasks/mock_responses.json` — canned responses for the smoke run.
