@@ -9,7 +9,8 @@ at fetch time (per ``evals/README.md``), and point the loader at the
 local file. That keeps benchmark data out of adapter training data
 and out of git history.
 
-First loader: GSM8K (math suite in ``suites/v0.json``).
+Loaders so far: GSM8K (math) and ARC-Challenge (science), the
+benchmarks named in ``suites/v0.json``.
 
 GSM8K source: ``huggingface:openai/gsm8k`` (``main`` config, ``test``
 split), license MIT as stated on its dataset card at the time of
@@ -21,6 +22,24 @@ object per line::
 The expected value is the text after the final ``####`` marker, with
 thousands separators removed — exactly what the harness ``numeric``
 scorer compares against.
+
+ARC source: ``huggingface:allenai/ai2_arc`` (``ARC-Challenge``
+config, ``test`` split), under AI2's terms as stated on its dataset
+card at the time of writing (2026-12-18) — re-check before use, and
+drop the suite entry if the terms change (per ``evals/README.md``).
+Its JSONL export has one object per line::
+
+    {"id": "...",
+     "question": {"stem": "...",
+                  "choices": {"text": ["...", "..."],
+                              "label": ["A", "B", "C", "D"]}},
+     "answerKey": "A"}
+
+Some ARC rows label choices ``"1"``–``"4"`` instead of ``"A"``–``"D"``.
+The loader normalises every row to letter labels by choice position,
+so the prompt always shows ``A.``–``D.`` options and the expected
+value is the single letter the harness ``choice`` scorer compares
+against.
 
 Stdlib only, so it runs anywhere Python 3.10+ does.
 """
@@ -85,7 +104,63 @@ def load_gsm8k(path: Path, limit: int | None = None) -> list[dict]:
     return tasks
 
 
+def load_arc(path: Path, limit: int | None = None) -> list[dict]:
+    """Load an ARC-Challenge JSONL export as harness tasks.
+
+    Blank lines are skipped. A malformed line raises ``ValueError``
+    naming its 1-based line number. ``limit`` (if given) caps the
+    number of tasks returned, in file order.
+    """
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be a positive integer or None")
+    tasks: list[dict] = []
+    for lineno, line in enumerate(
+        path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+            question = row["question"]
+            stem = str(question["stem"]).strip()
+            if not stem:
+                raise ValueError("empty question 'stem'")
+            choices = question["choices"]
+            texts = [str(text).strip() for text in choices["text"]]
+            labels = [str(label).strip() for label in choices["label"]]
+            if not texts or len(texts) != len(labels):
+                raise ValueError("choices 'text'/'label' length mismatch")
+            if any(not text for text in texts):
+                raise ValueError("empty choice text")
+            if len(texts) > 4:
+                raise ValueError("ARC v0 supports at most 4 choices")
+            answer_key = str(row["answerKey"]).strip()
+            if answer_key not in labels:
+                raise ValueError(f"answerKey {answer_key!r} not in choice labels")
+            expected = "ABCD"[labels.index(answer_key)]
+            options = "\n".join(
+                f"{letter}. {text}"
+                for letter, text in zip("ABCD", texts)
+            )
+            prompt = f"{stem}\n{options}"
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"{path}:{lineno}: invalid ARC row: {exc}") from exc
+        tasks.append(
+            {
+                "id": f"arc-{len(tasks):04d}",
+                "domain": "science",
+                "prompt": prompt,
+                "expected": expected,
+                "scorer": "choice",
+            }
+        )
+        if limit is not None and len(tasks) >= limit:
+            break
+    return tasks
+
+
 LOADERS = {
+    "arc": load_arc,
     "gsm8k": load_gsm8k,
 }
 

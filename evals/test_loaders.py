@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from loaders import load_gsm8k, parse_gsm8k_answer
+from loaders import load_arc, load_gsm8k, parse_gsm8k_answer
 
 ROWS = [
     {"question": "2 + 3 = ?", "answer": "2 + 3 = 5\n#### 5"},
@@ -58,6 +58,69 @@ class TestLoadGsm8k(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             load_gsm8k(path)
         self.assertIn(":2:", str(ctx.exception))
+
+
+ARC_ROWS = [
+    {
+        "id": "arc-1",
+        "question": {
+            "stem": "Which gas do plants absorb?",
+            "choices": {
+                "text": ["Oxygen", "Carbon dioxide", "Nitrogen", "Helium"],
+                "label": ["A", "B", "C", "D"],
+            },
+        },
+        "answerKey": "B",
+    },
+    {
+        "id": "arc-2",
+        "question": {
+            "stem": "What is 2 + 2?",
+            "choices": {"text": ["3", "4", "5"], "label": ["1", "2", "3"]},
+        },
+        "answerKey": "2",
+    },
+]
+
+
+class TestLoadArc(unittest.TestCase):
+    def test_converts_rows_to_harness_tasks(self):
+        tasks = load_arc(write_jsonl(ARC_ROWS))
+        self.assertEqual(tasks[0], {
+            "id": "arc-0000", "domain": "science",
+            "prompt": "Which gas do plants absorb?\n"
+                      "A. Oxygen\nB. Carbon dioxide\nC. Nitrogen\nD. Helium",
+            "expected": "B", "scorer": "choice"})
+
+    def test_numeric_labels_normalised_to_letters(self):
+        tasks = load_arc(write_jsonl(ARC_ROWS))
+        self.assertEqual(tasks[1]["expected"], "B")
+        self.assertIn("A. 3\nB. 4\nC. 5", tasks[1]["prompt"])
+
+    def test_blank_lines_skipped_and_limit_applies(self):
+        path = write_jsonl([ARC_ROWS[0], "", ARC_ROWS[1]])
+        self.assertEqual(len(load_arc(path)), 2)
+        self.assertEqual(len(load_arc(path, limit=1)), 1)
+        with self.assertRaises(ValueError):
+            load_arc(path, limit=0)
+
+    def test_unknown_answer_key_names_its_line(self):
+        bad = dict(ARC_ROWS[0], answerKey="E")
+        path = write_jsonl([ARC_ROWS[0], bad])
+        with self.assertRaises(ValueError) as ctx:
+            load_arc(path)
+        self.assertIn(":2:", str(ctx.exception))
+
+    def test_mismatched_choices_rejected(self):
+        bad = {
+            "question": {
+                "stem": "Q?",
+                "choices": {"text": ["only"], "label": ["A", "B"]},
+            },
+            "answerKey": "A",
+        }
+        with self.assertRaises(ValueError):
+            load_arc(write_jsonl([bad]))
 
 
 if __name__ == "__main__":

@@ -80,15 +80,22 @@ re-check its license card at fetch time, and convert it locally:
 ```bash
 python3 loaders.py --benchmark gsm8k --input /path/to/gsm8k-test.jsonl \
     --out tasks/gsm8k.jsonl [--limit N]
+python3 loaders.py --benchmark arc --input /path/to/arc-challenge-test.jsonl \
+    --out tasks/arc.jsonl [--limit N]
 python3 -m unittest test_loaders.py
 ```
 
 First loader landed 2026-12-17: **GSM8K** (math) — parses the final
 answer after the `####` marker, strips thousands separators, and
 fails loudly (with the line number) on a malformed row instead of
-guessing an expected value. ARC, HumanEval, and MMLU loaders are
-still to come. This is still scaffolding: no benchmark file has been
-downloaded and no model has been scored through a loader yet.
+guessing an expected value. Second loader landed 2026-12-18:
+**ARC-Challenge** (science) — builds a letter-labelled multiple-choice
+prompt from the stem and choices, normalises numeric (`1`–`4`) choice
+labels to letters by position, and likewise fails loudly on a
+malformed row (including an `answerKey` that matches no choice).
+HumanEval and MMLU loaders are still to come. This is still
+scaffolding: no benchmark file has been downloaded and no model has
+been scored through a loader yet.
 
 ## Backends
 
@@ -105,7 +112,7 @@ downloaded and no model has been scored through a loader yet.
 ## Files
 
 - `harness.py` — task loading, scorers, aggregation, character-sheet printer.
-- `loaders.py` — benchmark loaders (GSM8K first): local export → harness tasks.
+- `loaders.py` — benchmark loaders (GSM8K, ARC-Challenge): local export → harness tasks.
 - `test_loaders.py` — unit tests for the benchmark loaders.
 - `suites/v0.json` — suite definition: benchmarks, scorers, safety gate.
 - `tasks/smoke.jsonl` — 6 synthetic smoke tasks.
