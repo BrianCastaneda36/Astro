@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from loaders import load_arc, load_gsm8k, parse_gsm8k_answer
+from loaders import load_arc, load_gsm8k, load_humaneval, parse_gsm8k_answer
 
 ROWS = [
     {"question": "2 + 3 = ?", "answer": "2 + 3 = 5\n#### 5"},
@@ -121,6 +121,69 @@ class TestLoadArc(unittest.TestCase):
         }
         with self.assertRaises(ValueError):
             load_arc(write_jsonl([bad]))
+
+
+HUMANEVAL_ROWS = [
+    {
+        "task_id": "HumanEval/0",
+        "prompt": "def add(a, b):\n    \"\"\"Return the sum.\"\"\"\n",
+        "canonical_solution": "    return a + b\n",
+        "test": "def check(candidate):\n    assert candidate(1, 2) == 3\n",
+        "entry_point": "add",
+    },
+    {
+        "task_id": "HumanEval/1",
+        "prompt": "def neg(x):\n    \"\"\"Return -x.\"\"\"\n",
+        "canonical_solution": "    return -x\n",
+        "test": "def check(candidate):\n    assert candidate(2) == -2\n",
+        "entry_point": "neg",
+    },
+]
+
+
+class TestLoadHumaneval(unittest.TestCase):
+    def test_converts_rows_to_harness_tasks(self):
+        tasks = load_humaneval(write_jsonl(HUMANEVAL_ROWS))
+        self.assertEqual(tasks[0], {
+            "id": "humaneval-0000", "source_id": "HumanEval/0",
+            "domain": "coding",
+            "prompt": HUMANEVAL_ROWS[0]["prompt"],
+            "expected": "return a + b", "scorer": "exact",
+            "entry_point": "add",
+            "test": HUMANEVAL_ROWS[0]["test"],
+            "canonical_solution": HUMANEVAL_ROWS[0]["canonical_solution"]})
+        self.assertEqual(tasks[1]["id"], "humaneval-0001")
+        self.assertEqual(tasks[1]["source_id"], "HumanEval/1")
+
+    def test_prompt_preserved_verbatim(self):
+        tasks = load_humaneval(write_jsonl(HUMANEVAL_ROWS))
+        self.assertTrue(tasks[0]["prompt"].endswith("\n"))
+        self.assertIn("def add(a, b):", tasks[0]["prompt"])
+
+    def test_blank_lines_skipped_and_limit_applies(self):
+        path = write_jsonl([HUMANEVAL_ROWS[0], "", HUMANEVAL_ROWS[1]])
+        self.assertEqual(len(load_humaneval(path)), 2)
+        self.assertEqual(len(load_humaneval(path, limit=1)), 1)
+        with self.assertRaises(ValueError):
+            load_humaneval(path, limit=0)
+
+    def test_malformed_row_names_its_line(self):
+        bad = dict(HUMANEVAL_ROWS[0])
+        del bad["test"]
+        path = write_jsonl([HUMANEVAL_ROWS[0], bad])
+        with self.assertRaises(ValueError) as ctx:
+            load_humaneval(path)
+        self.assertIn(":2:", str(ctx.exception))
+
+    def test_entry_point_must_appear_in_prompt(self):
+        bad = dict(HUMANEVAL_ROWS[0], entry_point="missing_fn")
+        with self.assertRaises(ValueError):
+            load_humaneval(write_jsonl([bad]))
+
+    def test_empty_canonical_solution_rejected(self):
+        bad = dict(HUMANEVAL_ROWS[0], canonical_solution="   ")
+        with self.assertRaises(ValueError):
+            load_humaneval(write_jsonl([bad]))
 
 
 if __name__ == "__main__":

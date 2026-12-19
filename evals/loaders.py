@@ -9,8 +9,8 @@ at fetch time (per ``evals/README.md``), and point the loader at the
 local file. That keeps benchmark data out of adapter training data
 and out of git history.
 
-Loaders so far: GSM8K (math) and ARC-Challenge (science), the
-benchmarks named in ``suites/v0.json``.
+Loaders so far: GSM8K (math), ARC-Challenge (science) and HumanEval
+(coding), the benchmarks named in ``suites/v0.json``.
 
 GSM8K source: ``huggingface:openai/gsm8k`` (``main`` config, ``test``
 split), license MIT as stated on its dataset card at the time of
@@ -40,6 +40,28 @@ The loader normalises every row to letter labels by choice position,
 so the prompt always shows ``A.``–``D.`` options and the expected
 value is the single letter the harness ``choice`` scorer compares
 against.
+
+HumanEval source: ``huggingface:openai/openai_humaneval`` (``test``
+split), license MIT as stated on its dataset card at the time of
+writing (2026-12-19) — re-check before use. Its JSONL export has one
+object per line::
+
+    {"task_id": "HumanEval/0",
+     "prompt": "def has_close_elements(...):\n    \"\"\"...\"\"\"\n",
+     "canonical_solution": "    ...",
+     "test": "def check(candidate):\n    assert ...",
+     "entry_point": "has_close_elements"}
+
+HumanEval is a code-generation benchmark: the real score is whether
+generated code passes the row's ``test`` checks. That pass@k
+execution scorer is the v0.1 follow-up named in ``evals/README.md``
+and is NOT implemented here. This loader only converts rows to
+harness tasks — ``prompt`` verbatim, ``expected`` set to the
+canonical solution (the ``exact`` scorer named for coding in
+``suites/v0.json``), and ``entry_point`` / ``test`` /
+``canonical_solution`` / the source ``task_id`` (as ``source_id``)
+preserved on the task so the execution scorer can be built without
+re-loading the source. No code is executed by this loader, ever.
 
 Stdlib only, so it runs anywhere Python 3.10+ does.
 """
@@ -159,9 +181,71 @@ def load_arc(path: Path, limit: int | None = None) -> list[dict]:
     return tasks
 
 
+def load_humaneval(path: Path, limit: int | None = None) -> list[dict]:
+    """Load a HumanEval JSONL export as harness tasks.
+
+    Blank lines are skipped. A malformed line raises ``ValueError``
+    naming its 1-based line number. ``limit`` (if given) caps the
+    number of tasks returned, in file order.
+
+    Conversion only — this function never executes the row's code or
+    its ``test`` field. See the module docstring for why ``expected``
+    is the canonical solution and which fields are preserved for the
+    future execution scorer.
+    """
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be a positive integer or None")
+    tasks: list[dict] = []
+    for lineno, line in enumerate(
+        path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+            source_id = str(row["task_id"]).strip()
+            if not source_id:
+                raise ValueError("empty 'task_id'")
+            prompt = str(row["prompt"])
+            if not prompt.strip():
+                raise ValueError("empty 'prompt'")
+            canonical = str(row["canonical_solution"])
+            if not canonical.strip():
+                raise ValueError("empty 'canonical_solution'")
+            test = str(row["test"])
+            if not test.strip():
+                raise ValueError("empty 'test'")
+            entry_point = str(row["entry_point"]).strip()
+            if not entry_point:
+                raise ValueError("empty 'entry_point'")
+            if entry_point not in prompt:
+                raise ValueError(
+                    f"entry_point {entry_point!r} not in prompt")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"{path}:{lineno}: invalid HumanEval row: {exc}") from exc
+        tasks.append(
+            {
+                "id": f"humaneval-{len(tasks):04d}",
+                "source_id": source_id,
+                "domain": "coding",
+                "prompt": prompt,
+                "expected": canonical.strip(),
+                "scorer": "exact",
+                "entry_point": entry_point,
+                "test": test,
+                "canonical_solution": canonical,
+            }
+        )
+        if limit is not None and len(tasks) >= limit:
+            break
+    return tasks
+
+
 LOADERS = {
     "arc": load_arc,
     "gsm8k": load_gsm8k,
+    "humaneval": load_humaneval,
 }
 
 

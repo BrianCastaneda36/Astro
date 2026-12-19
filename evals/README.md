@@ -82,6 +82,8 @@ python3 loaders.py --benchmark gsm8k --input /path/to/gsm8k-test.jsonl \
     --out tasks/gsm8k.jsonl [--limit N]
 python3 loaders.py --benchmark arc --input /path/to/arc-challenge-test.jsonl \
     --out tasks/arc.jsonl [--limit N]
+python3 loaders.py --benchmark humaneval --input /path/to/humaneval-test.jsonl \
+    --out tasks/humaneval.jsonl [--limit N]
 python3 -m unittest test_loaders.py
 ```
 
@@ -93,9 +95,17 @@ guessing an expected value. Second loader landed 2026-12-18:
 prompt from the stem and choices, normalises numeric (`1`–`4`) choice
 labels to letters by position, and likewise fails loudly on a
 malformed row (including an `answerKey` that matches no choice).
-HumanEval and MMLU loaders are still to come. This is still
-scaffolding: no benchmark file has been downloaded and no model has
-been scored through a loader yet.
+Third loader landed 2026-12-19: **HumanEval** (coding) — preserves
+the prompt verbatim, sets `expected` to the canonical solution (the
+`exact` scorer named for coding in `suites/v0.json`), and carries
+`entry_point`, `test`, `canonical_solution` and the source `task_id`
+(as `source_id`) on each task for the future pass@k execution
+scorer; it fails loudly on a malformed row (including an
+`entry_point` that does not appear in the prompt) and **never
+executes benchmark code**. The MMLU loader is still to come, and the
+pass@k execution scorer remains the v0.1 follow-up, not yet
+implemented. This is still scaffolding: no benchmark file has been
+downloaded and no model has been scored through a loader yet.
 
 ## Backends
 
@@ -112,7 +122,7 @@ been scored through a loader yet.
 ## Files
 
 - `harness.py` — task loading, scorers, aggregation, character-sheet printer.
-- `loaders.py` — benchmark loaders (GSM8K, ARC-Challenge): local export → harness tasks.
+- `loaders.py` — benchmark loaders (GSM8K, ARC-Challenge, HumanEval): local export → harness tasks.
 - `test_loaders.py` — unit tests for the benchmark loaders.
 - `suites/v0.json` — suite definition: benchmarks, scorers, safety gate.
 - `tasks/smoke.jsonl` — 6 synthetic smoke tasks.
