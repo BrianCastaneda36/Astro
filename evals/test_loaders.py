@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from loaders import load_arc, load_gsm8k, load_humaneval, parse_gsm8k_answer
+from loaders import load_arc, load_gsm8k, load_humaneval, load_mmlu, parse_gsm8k_answer
 
 ROWS = [
     {"question": "2 + 3 = ?", "answer": "2 + 3 = 5\n#### 5"},
@@ -184,6 +184,67 @@ class TestLoadHumaneval(unittest.TestCase):
         bad = dict(HUMANEVAL_ROWS[0], canonical_solution="   ")
         with self.assertRaises(ValueError):
             load_humaneval(write_jsonl([bad]))
+
+
+MMLU_ROWS = [
+    {
+        "question": "Which organ pumps blood?",
+        "subject": "anatomy",
+        "choices": ["Liver", "Heart", "Lung", "Kidney"],
+        "answer": 1,
+    },
+    {
+        "question": "Which planet is known as the Red Planet?",
+        "subject": "astronomy",
+        "choices": ["Venus", "Jupiter", "Mars", "Saturn"],
+        "answer": 2,
+    },
+]
+
+
+class TestLoadMmlu(unittest.TestCase):
+    def test_converts_rows_to_harness_tasks(self):
+        tasks = load_mmlu(write_jsonl(MMLU_ROWS))
+        self.assertEqual(tasks[0], {
+            "id": "mmlu-0000", "domain": "general",
+            "prompt": "Which organ pumps blood?\n"
+                      "A. Liver\nB. Heart\nC. Lung\nD. Kidney",
+            "expected": "B", "scorer": "choice", "subject": "anatomy"})
+        self.assertEqual(tasks[1]["expected"], "C")
+        self.assertEqual(tasks[1]["id"], "mmlu-0001")
+
+    def test_subject_filter_keeps_only_listed_subjects(self):
+        tasks = load_mmlu(write_jsonl(MMLU_ROWS), subjects=["astronomy"])
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0]["subject"], "astronomy")
+        self.assertEqual(tasks[0]["id"], "mmlu-0000")
+        with self.assertRaises(ValueError):
+            load_mmlu(write_jsonl(MMLU_ROWS), subjects=[])
+
+    def test_blank_lines_skipped_and_limit_applies(self):
+        path = write_jsonl([MMLU_ROWS[0], "", MMLU_ROWS[1]])
+        self.assertEqual(len(load_mmlu(path)), 2)
+        self.assertEqual(len(load_mmlu(path, limit=1)), 1)
+        with self.assertRaises(ValueError):
+            load_mmlu(path, limit=0)
+
+    def test_out_of_range_answer_names_its_line(self):
+        bad = dict(MMLU_ROWS[0], answer=4)
+        path = write_jsonl([MMLU_ROWS[0], bad])
+        with self.assertRaises(ValueError) as ctx:
+            load_mmlu(path)
+        self.assertIn(":2:", str(ctx.exception))
+
+    def test_letter_or_bool_answer_rejected(self):
+        with self.assertRaises(ValueError):
+            load_mmlu(write_jsonl([dict(MMLU_ROWS[0], answer="B")]))
+        with self.assertRaises(ValueError):
+            load_mmlu(write_jsonl([dict(MMLU_ROWS[0], answer=True)]))
+
+    def test_wrong_choice_count_rejected(self):
+        bad = dict(MMLU_ROWS[0], choices=["a", "b", "c"])
+        with self.assertRaises(ValueError):
+            load_mmlu(write_jsonl([bad]))
 
 
 if __name__ == "__main__":
