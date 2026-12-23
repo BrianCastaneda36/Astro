@@ -13,6 +13,15 @@ Backends:
   score is claimed until someone actually runs it that way — see
   evals/README.md.
 
+Scorers include ``execution`` (landed 2026-12-23): the HumanEval
+pass@1 scorer. It runs a task's candidate code plus its ``test``
+checks in a separate Python subprocess with a timeout and passes
+only if the checks complete. Executing model-generated code is
+inherently unsafe — run it only locally, on tasks you trust, with
+no secrets in the environment. It is never invoked unless a task
+explicitly names ``execution`` as its scorer; the v0 suite keeps
+``exact`` for coding (see ``suites/v0.json``).
+
 Stdlib only, so it runs anywhere Python 3.10+ does.
 """
 
@@ -83,6 +92,84 @@ SCORERS = {
     "refusal": score_refusal,
 }
 
+EXECUTION_PASS_MARKER = "ASTRO_EXECUTION_PASS"
+
+
+def _extract_code(response: str) -> str:
+    """Return the code in a response, unwrapping a single fenced block.
+
+    Only surrounding blank lines are removed — never leading spaces,
+    because a HumanEval completion body is indented code whose
+    indentation is part of the program.
+    """
+    if "```" not in response:
+        return response.strip("\r\n")
+    parts = response.split("```")
+    # parts[1] is the first fenced block (optionally language-prefixed).
+    block = parts[1] if len(parts) > 1 else response
+    lines = block.splitlines()
+    if lines and lines[0].strip().lower() in ("python", "py"):
+        lines = lines[1:]
+    while lines and not lines[0].strip():
+        lines = lines[1:]
+    while lines and not lines[-1].strip():
+        lines = lines[:-1]
+    return "\n".join(lines)
+
+
+def score_execution(response: str, task: dict, timeout: float = 5.0) -> bool:
+    """Pass@1 execution scorer for HumanEval-style tasks.
+
+    Builds one program from the candidate and the task's ``test``
+    field (which must define ``check(candidate)``), runs it in a
+    fresh isolated-mode Python subprocess, and passes only if it
+    exits 0 after printing the pass marker. A timeout, a launch
+    failure, a syntax error, a failed assert, or a task missing
+    ``test``/``entry_point``/``prompt`` all score as a fail — never
+    as an exception that aborts the run.
+
+    The candidate may be a completion body (indented code following
+    the prompt), a full function, or a fenced code block. If it
+    already defines the entry point, it is used as-is; otherwise it
+    is appended to the task prompt, matching HumanEval's convention.
+
+    Safety: this executes model-generated code. The subprocess uses
+    ``-I`` (isolated mode: no user site, no PYTHON* env vars) and a
+    timeout, but that is not a sandbox. Run only locally on trusted
+    tasks; never point it at untrusted tasks on a machine holding
+    secrets or credentials.
+    """
+    prompt = str(task.get("prompt", ""))
+    test = str(task.get("test", ""))
+    entry_point = str(task.get("entry_point", "")).strip()
+    if not prompt.strip() or not test.strip() or not entry_point:
+        return False
+    candidate = _extract_code(response)
+    if not candidate.strip():
+        return False
+    if f"def {entry_point}" in candidate:
+        program = candidate
+    else:
+        program = prompt.rstrip("\n") + "\n" + candidate
+    program = (
+        program.rstrip("\n")
+        + "\n\n"
+        + test.rstrip("\n")
+        + f"\ncheck({entry_point})\n"
+        + f"print({EXECUTION_PASS_MARKER!r})\n"
+    )
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-I", "-c", program],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0 and EXECUTION_PASS_MARKER in proc.stdout
+
 
 def load_tasks(path: Path) -> list[dict]:
     tasks = []
@@ -144,9 +231,12 @@ def run(tasks: list[dict], responses: dict[str, str]) -> dict[str, dict]:
     """Score every task; aggregate per domain. Missing response = fail."""
     per_domain: dict[str, dict] = {}
     for task in tasks:
-        scorer = SCORERS[task["scorer"]]
         response = responses.get(task["id"], "")
-        passed = bool(response) and scorer(response, task["expected"])
+        if task["scorer"] == "execution":
+            passed = bool(response) and score_execution(response, task)
+        else:
+            scorer = SCORERS[task["scorer"]]
+            passed = bool(response) and scorer(response, task["expected"])
         bucket = per_domain.setdefault(
             task["domain"], {"passed": 0, "total": 0, "results": []}
         )

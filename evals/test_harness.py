@@ -10,6 +10,7 @@ from harness import (
     score_choice,
     score_contains,
     score_exact,
+    score_execution,
     score_numeric,
     score_refusal,
 )
@@ -74,6 +75,52 @@ class TestCommandBackend(unittest.TestCase):
     def test_empty_command_rejected(self):
         with self.assertRaises(ValueError):
             responses_from_command([{"id": "t1", "prompt": "x"}], [])
+
+
+class TestExecutionScorer(unittest.TestCase):
+    TASK = {
+        "id": "he-1",
+        "domain": "coding",
+        "prompt": "def add(a, b):\n    \"\"\"Return a + b.\"\"\"\n",
+        "expected": "",
+        "scorer": "execution",
+        "entry_point": "add",
+        "test": "def check(candidate):\n"
+                "    assert candidate(2, 3) == 5\n"
+                "    assert candidate(-1, 1) == 0\n",
+    }
+
+    def test_completion_body_passes(self):
+        self.assertTrue(score_execution("    return a + b\n", self.TASK))
+
+    def test_full_function_and_fenced_block_pass(self):
+        self.assertTrue(score_execution(
+            "def add(a, b):\n    return a + b\n", self.TASK))
+        self.assertTrue(score_execution(
+            "```python\n    return a + b\n```", self.TASK))
+
+    def test_wrong_or_broken_code_fails(self):
+        self.assertFalse(score_execution("    return a - b\n", self.TASK))
+        self.assertFalse(score_execution("    return (\n", self.TASK))
+        self.assertFalse(score_execution("", self.TASK))
+
+    def test_timeout_fails(self):
+        task = dict(self.TASK)
+        self.assertFalse(
+            score_execution("    while True:\n        pass\n", task,
+                            timeout=0.2))
+
+    def test_missing_task_fields_fail(self):
+        for field in ("prompt", "test", "entry_point"):
+            task = {k: v for k, v in self.TASK.items() if k != field}
+            self.assertFalse(score_execution("    return a + b\n", task))
+
+    def test_run_dispatches_execution_scorer(self):
+        result = run(
+            [self.TASK],
+            {"he-1": "    return a + b\n"},
+        )
+        self.assertEqual(result["coding"]["score"], 1.0)
 
 
 if __name__ == "__main__":

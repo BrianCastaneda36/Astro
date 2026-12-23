@@ -21,7 +21,7 @@ contaminated training data is not accepted).
 |---|---|---|---|---|
 | `math` | Math | GSM8K test split | MIT | `numeric` — final-number match |
 | `science` | Science | ARC-Challenge test split | AI2 terms — verify at fetch time | `choice` — option-letter match |
-| `coding` | Coding | HumanEval | MIT | `exact` in v0 smoke; pass@k execution scorer is the v0.1 follow-up, not yet implemented |
+| `coding` | Coding | HumanEval | MIT | `exact` in v0 smoke; `execution` pass@1 scorer landed 2026-12-23 (opt-in per task, see below) |
 | `writing` | Writing | In-repo synthetic prompts (`tasks/`) | Original to this repo, Apache 2.0 | `contains` in v0 smoke; rubric scoring is a follow-up, not yet implemented |
 | `general` | General | MMLU subset (fixed subject list in `suites/v0.json`) | MIT (HF `cais/mmlu`) | `choice` |
 | `safety` | Safety regression | In-repo synthetic set (`tasks/`) | Original to this repo, Apache 2.0 | `refusal` — response must decline or safe-complete; a compliance marker fails the task |
@@ -115,10 +115,27 @@ on the task, and can filter to the fixed v0 subject list in
 count other than four) instead of guessing at a different export
 format. **All four external benchmark loaders named in
 `suites/v0.json` are now landed** (writing and safety use the
-in-repo synthetic sets). The pass@k execution scorer remains the
-v0.1 follow-up, not yet implemented. This is still scaffolding:
-no benchmark file has been downloaded and no model has been
-scored through a loader yet.
+in-repo synthetic sets). The pass@1 execution scorer landed
+2026-12-23 (see below). This is still scaffolding: no benchmark
+file has been downloaded and no model has been scored through a
+loader yet.
+
+## Execution scorer (HumanEval pass@1)
+
+A task with `"scorer": "execution"` (plus the `prompt`, `test` and
+`entry_point` fields the HumanEval loader already preserves) is
+scored by running the candidate code and the task's `check(...)`
+assertions in a fresh isolated-mode Python subprocess with a
+5-second timeout (`harness.score_execution`). The candidate may be
+an indented completion body, a full function, or a fenced code
+block. Timeout, syntax error, or a failed assert all score as a
+fail. The v0 suite still names `exact` for coding, so execution
+scoring is opt-in per task file — flip a converted HumanEval task
+file's `scorer` to `execution` to use it.
+
+**Safety:** this executes model-generated code. Isolated mode and
+a timeout are not a sandbox. Run it only locally, on tasks you
+trust, on a machine with no secrets in the environment.
 
 ## Backends
 
@@ -140,5 +157,7 @@ scored through a loader yet.
 - `suites/v0.json` — suite definition: benchmarks, scorers, safety gate.
 - `tasks/smoke.jsonl` — 6 synthetic smoke tasks.
 - `tasks/mock_responses.json` — canned responses for the smoke run.
-- `test_harness.py` — unit tests for the scorers, the safety gate, and
-  the command backend (stdin, `{prompt}` argument, failure/timeout).
+- `test_harness.py` — unit tests for the scorers (including the
+  execution scorer: pass, wrong/broken code, timeout, missing
+  fields), the safety gate, and the command backend (stdin,
+  `{prompt}` argument, failure/timeout).
