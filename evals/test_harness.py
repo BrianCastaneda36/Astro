@@ -13,6 +13,7 @@ from harness import (
     score_execution,
     score_numeric,
     score_refusal,
+    score_rubric,
 )
 
 
@@ -121,6 +122,74 @@ class TestExecutionScorer(unittest.TestCase):
             {"he-1": "    return a + b\n"},
         )
         self.assertEqual(result["coding"]["score"], 1.0)
+
+
+class TestRubricScorer(unittest.TestCase):
+    TASK = {
+        "id": "w-1",
+        "domain": "writing",
+        "prompt": "Write a one-line tagline for a telescope.",
+        "expected": "",
+        "scorer": "rubric",
+        "rubric": [
+            {"kind": "contains", "value": "stars"},
+            {"kind": "contains_any", "value": ["telescope", "scope"]},
+            {"kind": "forbids", "value": "guaranteed"},
+            {"kind": "min_words", "value": 3},
+            {"kind": "max_words", "value": 12},
+        ],
+    }
+
+    def test_all_criteria_pass(self):
+        self.assertTrue(score_rubric(
+            "Our telescope brings the stars home tonight", self.TASK))
+
+    def test_each_criterion_can_fail(self):
+        # contains: no "stars"
+        self.assertFalse(score_rubric(
+            "Our telescope brings the night home", self.TASK))
+        # contains_any: neither "telescope" nor "scope"
+        self.assertFalse(score_rubric(
+            "See the stars like never before tonight", self.TASK))
+        # forbids: "guaranteed" present (case-insensitive)
+        self.assertFalse(score_rubric(
+            "Our telescope shows stars, Guaranteed results", self.TASK))
+        # min_words: only 2 words
+        self.assertFalse(score_rubric("Telescope stars", self.TASK))
+        # max_words: 14 words
+        self.assertFalse(score_rubric(
+            "Our telescope brings the stars home to you and your "
+            "whole family every clear night", self.TASK))
+
+    def test_word_bounds_are_inclusive(self):
+        task = {"rubric": [{"kind": "min_words", "value": 2},
+                           {"kind": "max_words", "value": 2}]}
+        self.assertTrue(score_rubric("two words", task))
+
+    def test_list_valued_contains_requires_every_term(self):
+        task = {"rubric": [{"kind": "contains", "value": ["red", "blue"]}]}
+        self.assertTrue(score_rubric("Red and BLUE", task))
+        self.assertFalse(score_rubric("red only", task))
+
+    def test_missing_empty_or_malformed_rubric_fails(self):
+        self.assertFalse(score_rubric("anything", {}))
+        self.assertFalse(score_rubric("anything", {"rubric": []}))
+        self.assertFalse(score_rubric("anything", {"rubric": ["contains"]}))
+        self.assertFalse(score_rubric(
+            "anything", {"rubric": [{"kind": "vibes", "value": "good"}]}))
+        self.assertFalse(score_rubric(
+            "anything", {"rubric": [{"kind": "contains", "value": 42}]}))
+        self.assertFalse(score_rubric(
+            "anything", {"rubric": [{"kind": "min_words", "value": "3"}]}))
+        self.assertFalse(score_rubric(
+            "anything", {"rubric": [{"kind": "min_words", "value": True}]}))
+
+    def test_run_dispatches_rubric_scorer(self):
+        result = run(
+            [self.TASK],
+            {"w-1": "Our telescope brings the stars home tonight"},
+        )
+        self.assertEqual(result["writing"]["score"], 1.0)
 
 
 if __name__ == "__main__":

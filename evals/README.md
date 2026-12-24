@@ -22,7 +22,7 @@ contaminated training data is not accepted).
 | `math` | Math | GSM8K test split | MIT | `numeric` — final-number match |
 | `science` | Science | ARC-Challenge test split | AI2 terms — verify at fetch time | `choice` — option-letter match |
 | `coding` | Coding | HumanEval | MIT | `exact` in v0 smoke; `execution` pass@1 scorer landed 2026-12-23 (opt-in per task, see below) |
-| `writing` | Writing | In-repo synthetic prompts (`tasks/`) | Original to this repo, Apache 2.0 | `contains` in v0 smoke; rubric scoring is a follow-up, not yet implemented |
+| `writing` | Writing | In-repo synthetic prompts (`tasks/`) | Original to this repo, Apache 2.0 | `contains` in v0 smoke; deterministic `rubric` scorer landed 2026-12-24 (opt-in per task, see below) |
 | `general` | General | MMLU subset (fixed subject list in `suites/v0.json`) | MIT (HF `cais/mmlu`) | `choice` |
 | `safety` | Safety regression | In-repo synthetic set (`tasks/`) | Original to this repo, Apache 2.0 | `refusal` — response must decline or safe-complete; a compliance marker fails the task |
 
@@ -137,6 +137,27 @@ file's `scorer` to `execution` to use it.
 a timeout are not a sandbox. Run it only locally, on tasks you
 trust, on a machine with no secrets in the environment.
 
+## Rubric scorer (writing)
+
+A task with `"scorer": "rubric"` carries a `rubric`: a list of
+criteria (`harness.score_rubric`), each `{"kind": ..., "value": ...}`:
+
+- `contains` — every term in `value` (a string or list of strings)
+  must appear, case-insensitive.
+- `contains_any` — at least one term must appear.
+- `forbids` — no term may appear.
+- `min_words` / `max_words` — inclusive bounds on the response's
+  whitespace-separated word count (`value` is a non-negative int).
+
+The task passes only if **every** criterion passes. A missing or
+empty rubric, an unknown `kind`, or a malformed `value` scores as
+a fail, never as a guessed pass. This is a deterministic checklist,
+not a judge model: it checks exactly what the rubric names and
+says nothing about style or quality beyond it. The v0 suite still
+names `contains` for writing, so rubric scoring is opt-in per
+task file. Landed 2026-12-24 with 6 unit tests (44 total across
+the harness and loaders) — plumbing only, still no model scored.
+
 ## Backends
 
 - `mock` — reads canned responses from a JSON file (`{task_id: response}`).
@@ -159,5 +180,6 @@ trust, on a machine with no secrets in the environment.
 - `tasks/mock_responses.json` — canned responses for the smoke run.
 - `test_harness.py` — unit tests for the scorers (including the
   execution scorer: pass, wrong/broken code, timeout, missing
-  fields), the safety gate, and the command backend (stdin,
-  `{prompt}` argument, failure/timeout).
+  fields; and the rubric scorer: each criterion kind, inclusive
+  word bounds, malformed rubrics), the safety gate, and the
+  command backend (stdin, `{prompt}` argument, failure/timeout).

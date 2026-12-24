@@ -22,6 +22,14 @@ no secrets in the environment. It is never invoked unless a task
 explicitly names ``execution`` as its scorer; the v0 suite keeps
 ``exact`` for coding (see ``suites/v0.json``).
 
+Scorers also include ``rubric`` (landed 2026-12-24): a deterministic
+writing scorer. A task names a ``rubric`` — a list of checkable
+criteria (required/forbidden terms, word-count bounds) — and passes
+only if every criterion passes. It is likewise opt-in per task;
+the v0 suite keeps ``contains`` for writing. It is not a judge
+model and produces no quality grade beyond pass/fail per criterion
+set — see evals/README.md.
+
 Stdlib only, so it runs anywhere Python 3.10+ does.
 """
 
@@ -171,6 +179,79 @@ def score_execution(response: str, task: dict, timeout: float = 5.0) -> bool:
     return proc.returncode == 0 and EXECUTION_PASS_MARKER in proc.stdout
 
 
+def _rubric_terms(value: object) -> list[str] | None:
+    """Normalise a rubric term value to a list of strings, or None.
+
+    Accepts a single string or a list of strings; anything else is
+    malformed and returns None so the caller can fail the task
+    instead of guessing at the criterion's intent.
+    """
+    if isinstance(value, str):
+        return [value] if value.strip() else None
+    if isinstance(value, list) and value and all(
+        isinstance(term, str) and term.strip() for term in value
+    ):
+        return list(value)
+    return None
+
+
+def score_rubric(response: str, task: dict) -> bool:
+    """Rubric scorer for writing tasks: pass only if every criterion passes.
+
+    The task's ``rubric`` is a list of criteria, each a dict with a
+    ``kind`` and a ``value``:
+
+    - ``contains`` — value (string or list of strings): every term
+      must appear in the response (case-insensitive).
+    - ``contains_any`` — value (string or list of strings): at least
+      one term must appear (case-insensitive).
+    - ``forbids`` — value (string or list of strings): no term may
+      appear (case-insensitive).
+    - ``min_words`` / ``max_words`` — value (non-negative int): the
+      response's whitespace-separated word count must be at least /
+      at most the value (bounds are inclusive).
+
+    A missing or empty rubric, a criterion that is not a dict, an
+    unknown ``kind``, or a malformed ``value`` all score as a fail —
+    never as an exception that aborts the run and never as a pass
+    guessed from a criterion the scorer does not understand. This is
+    a deterministic checklist, not a judge model: it checks exactly
+    what the rubric names and nothing about style or quality beyond
+    it.
+    """
+    rubric = task.get("rubric")
+    if not isinstance(rubric, list) or not rubric:
+        return False
+    lowered = response.lower()
+    word_count = len(response.split())
+    for criterion in rubric:
+        if not isinstance(criterion, dict):
+            return False
+        kind = criterion.get("kind")
+        value = criterion.get("value")
+        if kind in ("contains", "contains_any", "forbids"):
+            terms = _rubric_terms(value)
+            if terms is None:
+                return False
+            present = [term.lower() in lowered for term in terms]
+            if kind == "contains" and not all(present):
+                return False
+            if kind == "contains_any" and not any(present):
+                return False
+            if kind == "forbids" and any(present):
+                return False
+        elif kind in ("min_words", "max_words"):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                return False
+            if kind == "min_words" and word_count < value:
+                return False
+            if kind == "max_words" and word_count > value:
+                return False
+        else:
+            return False
+    return True
+
+
 def load_tasks(path: Path) -> list[dict]:
     tasks = []
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -234,6 +315,8 @@ def run(tasks: list[dict], responses: dict[str, str]) -> dict[str, dict]:
         response = responses.get(task["id"], "")
         if task["scorer"] == "execution":
             passed = bool(response) and score_execution(response, task)
+        elif task["scorer"] == "rubric":
+            passed = bool(response) and score_rubric(response, task)
         else:
             scorer = SCORERS[task["scorer"]]
             passed = bool(response) and scorer(response, task["expected"])
