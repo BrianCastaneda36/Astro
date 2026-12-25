@@ -9,7 +9,7 @@
 ## Phase 1 — First two adapters
 - [ ] Math adapter v1 (curated open data) + scorecard vs base.
 - [ ] Coding adapter v1 + scorecard vs base.
-- [ ] Composer CLI: blend two adapters, run harness, print character sheet.
+- [ ] Composer CLI: blend two adapters, run harness, print character sheet. — Skeleton landed 2026-12-25 (`composer/composer.py`, `composer/README.md`, `composer/recipes/two-adapter-example.json`: strict recipe validation — pinned `Qwen/Qwen3-8B` base only, `linear` merge only, unique adapter names, weights in [0.0, 2.0] with negative weights rejected as capability subtraction — plus a character-sheet blend-plan printer; 13 unit tests pass, example recipe plan smoke-verified, `--check-files` correctly fails on the not-yet-trained adapter folders — scaffolding only, no model loaded, no weights merged, no model scored). The item stays unchecked until a blend of two real adapters is actually run through the harness.
 
 ## Phase 2 — The slider board
 - [ ] Local UI: sliders per adapter, live predicted scorecard, recipe export (JSON), merged-model export (GGUF for Ollama).
