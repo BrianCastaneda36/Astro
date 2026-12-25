@@ -29,10 +29,34 @@ paths point at the (not yet trained) Phase 1 adapter folders, so
 `--check-files` correctly fails on it today — that is the check
 working, not a bug.
 
+## Base models
+
+Recipes name a base from the registry in `bases.py` (human version:
+`../docs/BASE-MODELS.md`). Two bases are registered:
+
+- **`Qwen/Qwen3-8B`** — the pinned v1 base (dense, Apache 2.0).
+  Validation and blend-plan output for it are exactly as they were
+  before the registry existed.
+- **`Qwen/Qwen4-35B-A3B`** — registered 2026-12-25, config-level
+  support only. It is a mixture-of-experts base (~57B total / ~3B
+  active, Apache 2.0, 1M-token context), so its blend plans print
+  an MoE note — adapters apply across the shared expert and the
+  routed experts — and an **EXPERIMENTAL** marker: the linear blend
+  was designed against a dense base and MoE adapter composition is
+  unvalidated. It also fits only the 128 GB Mac Studio, not
+  AuraPrime's 12 GB VRAM. An example recipe is at
+  `recipes/qwen4-two-adapter-example.json`. No Qwen4 adapter exists
+  yet, and no Qwen4 model has been loaded, merged, or scored.
+
+Any other `base_model` value fails validation with an error listing
+the registered bases.
+
 ## Validation rules
 
-- `base_model` must be the pinned v1 base, `Qwen/Qwen3-8B`
-  (`../docs/BASE-MODEL.md`).
+- `base_model` must be a registered Astro base (see *Base models*
+  above): the pinned v1 base `Qwen/Qwen3-8B`
+  (`../docs/BASE-MODEL.md`) or `Qwen/Qwen4-35B-A3B`
+  (`../docs/BASE-MODELS.md`). Anything else fails loudly.
 - `merge` must be `linear`, the only strategy implemented so far.
   `ties` / `dare` (see `../docs/LITERATURE.md`) fail loudly instead
   of silently falling back.
@@ -61,5 +85,11 @@ no scores were produced.
 ## Files
 
 - `composer.py` — recipe loading, validation, blend-plan printer.
-- `test_composer.py` — unit tests for validation and the plan.
-- `recipes/two-adapter-example.json` — the example two-adapter recipe.
+- `bases.py` — the base-model registry (facts + hardware fit for
+  every base a recipe may name).
+- `test_composer.py` — unit tests for validation, the registry,
+  and the plans.
+- `recipes/two-adapter-example.json` — the example two-adapter
+  recipe (Qwen3-8B).
+- `recipes/qwen4-two-adapter-example.json` — the same shape against
+  the Qwen4 MoE base (plan prints EXPERIMENTAL).

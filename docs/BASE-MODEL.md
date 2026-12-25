@@ -109,6 +109,17 @@ them later: they are **not** v1 bases, and no v1 adapter will target them.
 3. Changing the pin is a roadmap decision with a written superseding
    note here — never a silent swap.
 
+## Later note — 2026-12-25 (pin unchanged)
+
+`Qwen/Qwen4-35B-A3B` was registered as a **second** base in the
+composer's base-model registry (`composer/bases.py`,
+[BASE-MODELS.md](BASE-MODELS.md)) at config/validation level:
+recipes may name it, and its blend plans are marked EXPERIMENTAL
+(it is an MoE base; the linear blend was designed against this
+dense pin). This is **not** a pin change — `Qwen/Qwen3-8B` remains
+the v1 base every Phase 1 adapter targets, and no model of either
+generation has been loaded, merged, or scored yet.
+
 *Safety note (unchanged): the base stays frozen and its safety behaviour
 stays intact. Adapters are capability modules only — see
 `CONTRIBUTING.md`.*

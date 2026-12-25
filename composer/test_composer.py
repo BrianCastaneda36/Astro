@@ -6,12 +6,15 @@ Run from this directory: ``python3 -m unittest test_composer.py``
 
 import unittest
 
+from bases import BASE_MODELS, get_base_model, supported_base_models
 from composer import (
     PINNED_BASE_MODEL,
     format_blend_plan,
     missing_adapter_paths,
     validate_recipe,
 )
+
+QWEN4_BASE_MODEL = "Qwen/Qwen4-35B-A3B"
 
 
 def _recipe(**overrides):
@@ -101,6 +104,20 @@ class TestBlendPlan(unittest.TestCase):
         self.assertIn("0.85", plan)
         self.assertIn("no harness scores were produced", plan)
 
+    def test_qwen3_plan_output_is_byte_for_byte_stable(self):
+        # The Qwen3 character sheet predates the base registry; adding
+        # Qwen4 must not change a single byte of it.
+        plan = format_blend_plan(validate_recipe(_recipe()))
+        self.assertEqual(
+            plan,
+            "ASTRO BLEND PLAN — math-coder\n"
+            "base: Qwen/Qwen3-8B  merge: linear\n"
+            "        MATH  █████░░░░░░░  0.85\n"
+            "      CODING  ██████░░░░░░  1.00\n"
+            "NOTE: plan only — no model was loaded, no weights were "
+            "merged, and no harness scores were produced.",
+        )
+
     def test_missing_adapter_paths_reported(self):
         import tempfile
         from pathlib import Path
@@ -109,6 +126,64 @@ class TestBlendPlan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             missing = missing_adapter_paths(recipe, Path(tmp))
         self.assertEqual(missing, ["adapters/math", "adapters/coding"])
+
+
+class TestBaseRegistry(unittest.TestCase):
+    def test_registry_holds_both_bases_with_card_facts(self):
+        self.assertEqual(
+            supported_base_models(), (PINNED_BASE_MODEL, QWEN4_BASE_MODEL)
+        )
+        qwen3 = BASE_MODELS[PINNED_BASE_MODEL]
+        self.assertEqual(qwen3["architecture"], "dense")
+        self.assertEqual(qwen3["license"], "Apache 2.0")
+        self.assertFalse(qwen3["experimental"])
+        qwen4 = BASE_MODELS[QWEN4_BASE_MODEL]
+        self.assertEqual(qwen4["architecture"], "moe")
+        self.assertEqual(qwen4["hf_repo"], QWEN4_BASE_MODEL)
+        self.assertEqual(qwen4["license"], "Apache 2.0")
+        self.assertEqual(qwen4["context_length"], 1048576)
+        self.assertTrue(qwen4["experimental"])
+        for entry in BASE_MODELS.values():
+            self.assertIn("auraprime", entry["hardware_fit"])
+            self.assertIn("mac_studio_128gb", entry["hardware_fit"])
+
+    def test_unknown_base_lookup_fails_with_registered_list(self):
+        with self.assertRaises(ValueError) as ctx:
+            get_base_model("Qwen/Qwen3-32B")
+        self.assertIn(PINNED_BASE_MODEL, str(ctx.exception))
+        self.assertIn(QWEN4_BASE_MODEL, str(ctx.exception))
+
+
+class TestQwen4Recipes(unittest.TestCase):
+    def test_valid_qwen4_recipe_validates(self):
+        recipe = validate_recipe(_recipe(base_model=QWEN4_BASE_MODEL))
+        self.assertEqual(recipe["base_model"], QWEN4_BASE_MODEL)
+        self.assertEqual(recipe["merge"], "linear")
+        self.assertEqual([a["name"] for a in recipe["adapters"]], ["math", "coding"])
+
+    def test_qwen4_plan_marks_moe_and_experimental(self):
+        plan = format_blend_plan(validate_recipe(_recipe(base_model=QWEN4_BASE_MODEL)))
+        self.assertIn(QWEN4_BASE_MODEL, plan)
+        self.assertIn("MoE", plan)
+        self.assertIn("shared", plan)
+        self.assertIn("routed experts", plan)
+        self.assertIn("EXPERIMENTAL", plan)
+        self.assertIn("no harness scores were produced", plan)
+
+    def test_qwen3_plan_has_no_experimental_marker(self):
+        plan = format_blend_plan(validate_recipe(_recipe()))
+        self.assertNotIn("EXPERIMENTAL", plan)
+
+    def test_unregistered_base_rejected(self):
+        with self.assertRaises(ValueError) as ctx:
+            validate_recipe(_recipe(base_model="meta-llama/Llama-3.1-8B"))
+        self.assertIn("registered", str(ctx.exception))
+
+    def test_missing_base_model_rejected(self):
+        data = _recipe()
+        del data["base_model"]
+        with self.assertRaises(ValueError):
+            validate_recipe(data)
 
 
 if __name__ == "__main__":

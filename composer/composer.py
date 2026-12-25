@@ -16,8 +16,8 @@ This skeleton does exactly three things, and nothing more:
 
 It does **not** load a model, merge weights, or produce scores.
 Blending, harness runs, and scorecards arrive only when real
-adapters exist and a machine that can run ``Qwen/Qwen3-8B`` runs
-them — no number printed by this file is a model result.
+adapters exist and a machine that can run the recipe's base model
+runs them — no number printed by this file is a model result.
 
 Safety rules baked into validation (see ``CONTRIBUTING.md``):
 
@@ -30,9 +30,14 @@ Safety rules baked into validation (see ``CONTRIBUTING.md``):
   design's first strategy). ``ties`` / ``dare`` are documented
   future options in the literature map; naming one fails instead
   of silently falling back to a linear blend.
-- The base model must be the pinned v1 base, ``Qwen/Qwen3-8B``
-  (``docs/BASE-MODEL.md``). A different base fails instead of
-  composing adapters trained for another model.
+- The base model must be a registered Astro base (``bases.py``):
+  the pinned v1 base ``Qwen/Qwen3-8B`` (``docs/BASE-MODEL.md``) or
+  ``Qwen/Qwen4-35B-A3B`` (registered 2026-12-25, config-level
+  support — see ``docs/BASE-MODELS.md``). An unregistered base
+  fails instead of composing adapters trained for another model.
+  Qwen4 is a mixture-of-experts base: its blend plans are marked
+  EXPERIMENTAL, because the linear blend was designed against a
+  dense base and MoE adapter composition is unvalidated.
 
 Stdlib only, so it runs anywhere Python 3.10+ does.
 """
@@ -45,7 +50,12 @@ import math
 import sys
 from pathlib import Path
 
-PINNED_BASE_MODEL = "Qwen/Qwen3-8B"
+from bases import DEFAULT_BASE_MODEL, get_base_model
+
+# The pinned v1 base (docs/BASE-MODEL.md) — still the default base.
+# Other registered bases live in bases.py; this name is kept because
+# existing recipes and tests refer to it.
+PINNED_BASE_MODEL = DEFAULT_BASE_MODEL
 SUPPORTED_MERGE_STRATEGIES = ("linear",)
 MIN_WEIGHT = 0.0
 MAX_WEIGHT = 2.0
@@ -60,11 +70,8 @@ def validate_recipe(data: object) -> dict:
     if not isinstance(data, dict):
         raise ValueError("recipe must be a JSON object")
     base_model = data.get("base_model")
-    if base_model != PINNED_BASE_MODEL:
-        raise ValueError(
-            f"base_model must be the pinned v1 base {PINNED_BASE_MODEL!r}, "
-            f"got {base_model!r}"
-        )
+    # Raises ValueError with the registered-base list when unknown.
+    get_base_model(base_model)
     merge = data.get("merge", "linear")
     if merge not in SUPPORTED_MERGE_STRATEGIES:
         raise ValueError(
@@ -135,12 +142,31 @@ def missing_adapter_paths(recipe: dict, base_dir: Path) -> list[str]:
 
 
 def format_blend_plan(recipe: dict) -> str:
-    """Render the blend plan in character-sheet form (a plan, not scores)."""
+    """Render the blend plan in character-sheet form (a plan, not scores).
+
+    For the dense pinned base the output is exactly the original
+    character sheet. For an MoE base the plan additionally states,
+    before any adapter line, how adapters would apply to that
+    architecture and that the blend is EXPERIMENTAL — dense-model
+    blend assumptions are never carried over silently.
+    """
     title = recipe["name"] or "unnamed recipe"
     lines = [
         f"ASTRO BLEND PLAN — {title}",
         f"base: {recipe['base_model']}  merge: {recipe['merge']}",
     ]
+    base = get_base_model(recipe["base_model"])
+    if base["architecture"] == "moe":
+        lines.append(
+            "architecture: MoE — adapters apply across the shared "
+            "expert and the routed experts, not to a single dense "
+            "stack"
+        )
+        lines.append(
+            "STATUS: EXPERIMENTAL — this blend targets an MoE base; "
+            "the linear blend was designed and documented against a "
+            "dense base, and MoE adapter composition is unvalidated"
+        )
     for adapter in recipe["adapters"]:
         bar = "█" * round(adapter["weight"] / MAX_WEIGHT * 12)
         bar += "░" * (12 - len(bar))

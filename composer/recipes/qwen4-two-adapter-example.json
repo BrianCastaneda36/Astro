@@ -1,0 +1,1 @@
+{"adapters":[{"name":"math","path":"../../adapters/math","weight":0.85},{"name":"coding","path":"../../adapters/coding","weight":1.0}],"base_model":"Qwen/Qwen4-35B-A3B","merge":"linear","name":"qwen4-math-coder-example"}
