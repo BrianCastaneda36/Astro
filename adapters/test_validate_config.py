@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Unit tests for the Astro adapter training-config validator.
+
+Run from this directory: ``python3 -m unittest test_validate_config.py``
+"""
+
+import copy
+import json
+import unittest
+from pathlib import Path
+
+from validate_config import PINNED_BASE_MODEL, format_summary, load_config, validate_config
+
+MATH_CONFIG = Path(__file__).parent / "math" / "config.json"
+
+
+def _config():
+    return json.loads(MATH_CONFIG.read_text(encoding="utf-8"))
+
+
+class TestMathConfig(unittest.TestCase):
+    def test_shipped_math_config_validates(self):
+        config = load_config(MATH_CONFIG)
+        self.assertEqual(config["adapter"], "math")
+        self.assertEqual(config["base_model"], PINNED_BASE_MODEL)
+        self.assertEqual(config["dataset"]["split"], "train")
+
+    def test_summary_states_config_only(self):
+        summary = format_summary(_config())
+        self.assertIn("math", summary)
+        self.assertIn(PINNED_BASE_MODEL, summary)
+        self.assertIn("no harness scores were produced", summary)
+
+
+class TestValidationRules(unittest.TestCase):
+    def test_wrong_base_rejected(self):
+        data = _config()
+        data["base_model"] = "Qwen/Qwen4-35B-A3B"
+        with self.assertRaises(ValueError):
+            validate_config(data)
+
+    def test_unknown_domain_rejected(self):
+        data = _config()
+        data["domain"] = "astrology"
+        with self.assertRaises(ValueError):
+            validate_config(data)
+
+    def test_eval_split_rejected_as_contamination(self):
+        for split in ("test", "validation"):
+            data = _config()
+            data["dataset"]["split"] = split
+            with self.assertRaises(ValueError, msg=split):
+                validate_config(data)
+
+    def test_missing_license_rejected(self):
+        data = _config()
+        data["dataset"]["license"] = ""
+        with self.assertRaises(ValueError):
+            validate_config(data)
+
+    def test_rank_out_of_range_rejected(self):
+        for rank in (0, 65, 16.5, True):
+            data = _config()
+            data["lora"]["rank"] = rank
+            with self.assertRaises(ValueError, msg=repr(rank)):
+                validate_config(data)
+
+    def test_unknown_target_module_rejected(self):
+        data = _config()
+        data["lora"]["target_modules"] = ["q_proj", "lm_head"]
+        with self.assertRaises(ValueError):
+            validate_config(data)
+
+    def test_duplicate_target_module_rejected(self):
+        data = _config()
+        data["lora"]["target_modules"] = ["q_proj", "q_proj"]
+        with self.assertRaises(ValueError):
+            validate_config(data)
+
+    def test_learning_rate_out_of_range_rejected(self):
+        data = _config()
+        data["training"]["learning_rate"] = 0.1
+        with self.assertRaises(ValueError):
+            validate_config(data)
+
+    def test_wrong_profile_precision_rejected(self):
+        data = _config()
+        data["training"]["hardware_profiles"]["auraprime_12gb"]["base_precision"] = "bf16"
+        with self.assertRaises(ValueError):
+            validate_config(data)
+
+    def test_effective_batch_mismatch_rejected(self):
+        data = copy.deepcopy(_config())
+        data["training"]["hardware_profiles"]["mac_studio_128gb"]["gradient_accumulation_steps"] = 3
+        with self.assertRaises(ValueError):
+            validate_config(data)
+
+    def test_safety_gate_must_be_required_and_full(self):
+        data = _config()
+        data["eval_gate"]["safety_gate_threshold"] = 0.9
+        with self.assertRaises(ValueError):
+            validate_config(data)
+        data = _config()
+        data["eval_gate"]["required"] = False
+        with self.assertRaises(ValueError):
+            validate_config(data)
+
+    def test_non_object_config_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_config(["not", "a", "config"])
+
+
+if __name__ == "__main__":
+    unittest.main()
