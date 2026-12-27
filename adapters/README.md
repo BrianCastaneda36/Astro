@@ -10,6 +10,11 @@ weights — a config is scaffolding, never a result.
 - `math/` — math adapter, training config landed 2026-12-26
   (`math/config.json`, data + training card in `math/README.md`).
   **Not trained; no weights, no scores.**
+- `coding/` — coding adapter, training config landed 2026-12-27
+  (`coding/config.json`, data + training card in `coding/README.md`):
+  MBPP `train` split only (CC-BY-4.0), same LoRA shape and training
+  recipe as math so blends compare data, not recipes.
+  **Not trained; no weights, no scores.**
 - `validate_config.py` — strict validator for adapter training
   configs: pinned base only, `train` split only (an eval split is
   benchmark contamination), a named data license, range-checked
@@ -17,11 +22,12 @@ weights — a config is scaffolding, never a result.
   profiles with their fit-checked precisions, and a mandatory
   full-strength safety eval gate.
 - `test_validate_config.py` — unit tests for the validator and the
-  shipped math config.
+  shipped math and coding configs.
 
 ```bash
 cd adapters
 python3 validate_config.py math/config.json
+python3 validate_config.py coding/config.json
 python3 -m unittest test_validate_config.py
 ```
 

@@ -12,10 +12,15 @@ from pathlib import Path
 from validate_config import PINNED_BASE_MODEL, format_summary, load_config, validate_config
 
 MATH_CONFIG = Path(__file__).parent / "math" / "config.json"
+CODING_CONFIG = Path(__file__).parent / "coding" / "config.json"
 
 
 def _config():
     return json.loads(MATH_CONFIG.read_text(encoding="utf-8"))
+
+
+def _config_from(path):
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 class TestMathConfig(unittest.TestCase):
@@ -30,6 +35,25 @@ class TestMathConfig(unittest.TestCase):
         self.assertIn("math", summary)
         self.assertIn(PINNED_BASE_MODEL, summary)
         self.assertIn("no harness scores were produced", summary)
+
+
+class TestCodingConfig(unittest.TestCase):
+    def test_shipped_coding_config_validates(self):
+        config = load_config(CODING_CONFIG)
+        self.assertEqual(config["adapter"], "coding")
+        self.assertEqual(config["domain"], "coding")
+        self.assertEqual(config["base_model"], PINNED_BASE_MODEL)
+        self.assertEqual(config["dataset"]["split"], "train")
+        self.assertEqual(config["dataset"]["license"], "CC-BY-4.0")
+
+    def test_coding_config_matches_math_recipe(self):
+        # Adapters meant to be blended differ in data, not recipe:
+        # LoRA shape and training hyperparameters must match math's.
+        coding = _config_from(CODING_CONFIG)
+        math_config = _config()
+        self.assertEqual(coding["lora"], math_config["lora"])
+        for key in ("epochs", "learning_rate", "max_seq_len", "effective_batch_size"):
+            self.assertEqual(coding["training"][key], math_config["training"][key], msg=key)
 
 
 class TestValidationRules(unittest.TestCase):
