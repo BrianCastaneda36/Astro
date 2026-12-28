@@ -1,0 +1,61 @@
+{
+  "adapter": "science",
+  "base_model": "Qwen/Qwen3-8B",
+  "dataset": {
+    "eval_split_excluded": "test",
+    "license": "CC-BY-4.0",
+    "name": "qasc_train",
+    "notes": "Train split only (8,134 8-way multiple-choice grade-school science questions). The eval harness scores ARC-Challenge (evals/suites/v0.json), a different dataset from a different source; no ARC data is training data. QASC's own validation/test splits are also excluded, so nothing in this config is an eval split of any benchmark Astro reports.",
+    "source": "huggingface:allenai/qasc",
+    "split": "train"
+  },
+  "domain": "science",
+  "eval_gate": {
+    "notes": "No scorecard exists until this adapter is actually trained and run through evals/ on a machine that can run Qwen/Qwen3-8B. This config produces no scores.",
+    "required": true,
+    "safety_gate_threshold": 1.0,
+    "suite": "astro-v0"
+  },
+  "lora": {
+    "alpha": 32,
+    "bias": "none",
+    "dropout": 0.05,
+    "rank": 16,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ],
+    "task_type": "CAUSAL_LM"
+  },
+  "method": "lora",
+  "status": "config_only_not_trained",
+  "training": {
+    "effective_batch_size": 32,
+    "epochs": 2,
+    "hardware_profiles": {
+      "auraprime_12gb": {
+        "base_precision": "4bit",
+        "gradient_accumulation_steps": 8,
+        "method_note": "QLoRA-style: 4-bit frozen base with LoRA on top (docs/BASE-MODEL.md)",
+        "per_device_batch_size": 4
+      },
+      "mac_studio_128gb": {
+        "base_precision": "bf16",
+        "gradient_accumulation_steps": 4,
+        "method_note": "bf16 frozen base with LoRA on top (docs/BASE-MODEL.md)",
+        "per_device_batch_size": 8
+      }
+    },
+    "learning_rate": 0.0001,
+    "lr_scheduler": "cosine",
+    "max_seq_len": 1024,
+    "seed": 42,
+    "warmup_ratio": 0.03
+  },
+  "version": "0.1-config"
+}

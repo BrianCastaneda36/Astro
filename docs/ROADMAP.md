@@ -13,7 +13,7 @@
 
 ## Phase 2 — The slider board
 - [ ] Local UI: sliders per adapter, live predicted scorecard, recipe export (JSON), merged-model export (GGUF for Ollama).
-- [ ] Third + fourth adapters (science, writing).
+- [ ] Third + fourth adapters (science, writing). — Science training config landed 2026-12-28 (`adapters/science/config.json`: LoRA rank 16 / alpha 32 on the pinned `Qwen/Qwen3-8B` — the same LoRA shape and training recipe as the math and coding adapters, so future blends compare data, not recipes — QASC **train** split only, 8,134 8-way multiple-choice grade-school science questions, CC-BY-4.0 verified on the dataset card 2026-12-28; the harness's science benchmark is ARC-Challenge, a different dataset, and QASC's own validation/test splits are excluded too; 4-bit AuraPrime and bf16 Mac Studio hardware profiles reaching the same effective batch of 32; data + training card in `adapters/science/README.md`; shipped config covered by the existing strict validator, 18 adapter unit tests pass). The item stays unchecked until both adapters are actually trained and scored vs base.
 
 ## Phase 3 — Community
 - [ ] Adapter submission pipeline (data card + eval gate).
