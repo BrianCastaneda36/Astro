@@ -14,6 +14,7 @@ from validate_config import PINNED_BASE_MODEL, format_summary, load_config, vali
 MATH_CONFIG = Path(__file__).parent / "math" / "config.json"
 CODING_CONFIG = Path(__file__).parent / "coding" / "config.json"
 SCIENCE_CONFIG = Path(__file__).parent / "science" / "config.json"
+WRITING_CONFIG = Path(__file__).parent / "writing" / "config.json"
 
 
 def _config():
@@ -74,6 +75,25 @@ class TestScienceConfig(unittest.TestCase):
         self.assertEqual(science["lora"], math_config["lora"])
         for key in ("epochs", "learning_rate", "max_seq_len", "effective_batch_size"):
             self.assertEqual(science["training"][key], math_config["training"][key], msg=key)
+
+
+class TestWritingConfig(unittest.TestCase):
+    def test_shipped_writing_config_validates(self):
+        config = load_config(WRITING_CONFIG)
+        self.assertEqual(config["adapter"], "writing")
+        self.assertEqual(config["domain"], "writing")
+        self.assertEqual(config["base_model"], PINNED_BASE_MODEL)
+        self.assertEqual(config["dataset"]["split"], "train")
+        self.assertEqual(config["dataset"]["license"], "CC-BY-SA-3.0")
+
+    def test_writing_config_matches_math_recipe(self):
+        # Adapters meant to be blended differ in data, not recipe:
+        # LoRA shape and training hyperparameters must match math's.
+        writing = _config_from(WRITING_CONFIG)
+        math_config = _config()
+        self.assertEqual(writing["lora"], math_config["lora"])
+        for key in ("epochs", "learning_rate", "max_seq_len", "effective_batch_size"):
+            self.assertEqual(writing["training"][key], math_config["training"][key], msg=key)
 
 
 class TestValidationRules(unittest.TestCase):
